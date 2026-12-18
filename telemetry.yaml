@@ -1,3 +1,4 @@
+doc: docs/TELEMETRY.md
 logs:
   app.orders:
     fields:

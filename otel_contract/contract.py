@@ -128,7 +128,7 @@ def _merge_keys(declared: dict, observed: dict, max_values: int) -> dict:
 def update(manifest: dict, obs: dict, max_values: int) -> dict:
     """Merge an observation into the manifest, keeping descriptions, reasons and bounds already written."""
     merged: dict = {"metrics": {}, "spans": {}, "logs": {}}
-    for section in ("ignore", "normalize"):
+    for section in ("ignore", "normalize", "doc"):
         if manifest.get(section):
             merged[section] = manifest[section]
     for name, observed in obs["metrics"].items():

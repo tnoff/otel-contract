@@ -25,8 +25,9 @@ def test_a_new_log_level_is_an_error():
     assert errors == ["logger 'app': undocumented levels [ERROR]"]
 
 
-def test_update_keeps_reasons_bounds_and_the_ignore_and_normalize_sections():
+def test_update_keeps_reasons_bounds_and_the_ignore_normalize_and_doc_sections():
     manifest = {
+        "doc": "docs/TELEMETRY.md",
         "ignore": {"loggers": ["noisy."]},
         "normalize": {"strip_logger_prefix": "src."},
         "spans": {"s": {"description": "mine", "attributes": {
@@ -35,6 +36,7 @@ def test_update_keeps_reasons_bounds_and_the_ignore_and_normalize_sections():
     seen = observed(spans={"s": {"free": {"a", "b"}, "cfg": {"x"}}})
     merged = contract.update(manifest, seen, max_values=10)
     assert merged["ignore"] == manifest["ignore"] and merged["normalize"] == manifest["normalize"]
+    assert merged["doc"] == "docs/TELEMETRY.md"
     assert merged["spans"]["s"] == manifest["spans"]["s"]
 
 

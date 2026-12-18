@@ -47,6 +47,7 @@ logs:
     levels: [INFO, WARNING]
     fields:
       order_id: {unbounded: one per order; log content, not a Loki label}
+doc: docs/TELEMETRY.md       # optional: where the rendered Markdown goes, relative to this file (default TELEMETRY.md beside it)
 ignore:                      # optional
   loggers: [noisy.]          # prefixes; `opentelemetry.` is always ignored
   attributes: [net.]         # prefixes; `code.` is always ignored
@@ -88,6 +89,7 @@ on the root logger will feed its own exporter's log lines back into itself and h
 |---|---|
 | `--telemetry-update` | rewrite `telemetry.yaml` and `TELEMETRY.md`, keeping descriptions, reasons and bounds |
 | `--telemetry-manifest PATH` | manifest path (default `<rootdir>/telemetry.yaml`); one per service in a monorepo |
+| `--telemetry-doc PATH` | where `--telemetry-update` writes the rendered Markdown; beats the manifest's `doc:` key |
 | `--telemetry-max-values N` | labels with more distinct values are written as `unbounded: TODO` (default 10) |
 | `--telemetry-export-weaver DIR` | also write the manifest as a Weaver registry |
 | `--telemetry-log-source` | `stdlib` or `otel` |

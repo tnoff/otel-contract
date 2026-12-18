@@ -23,7 +23,7 @@ The package is `otel_contract/`, loaded by pytest through the `pytest11` entry p
 | `contract.py` | pure functions over a manifest and a recording: `check`, `update`, `check_keys`, `fmt`. No pytest, no OpenTelemetry |
 | `export.py` | `to_weaver`/`write_weaver`: the manifest as a Weaver v2 registry |
 
-`telemetry.yaml` and `TELEMETRY.md` at the root document the sample app under `tests/sample_app/`, and are the
+`telemetry.yaml` (root) and `docs/TELEMETRY.md` document the sample app under `tests/sample_app/`, and are the
 plugin's own dogfood: `tests/test_orders.py` fails when they drift.
 
 ## Rules that are easy to break
