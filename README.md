@@ -52,6 +52,7 @@ ignore:                      # optional
   loggers: [noisy.]          # prefixes; `opentelemetry.` is always ignored
   attributes: [net.]         # prefixes; `code.` is always ignored
   spans: [GET ]              # prefixes
+  scopes: [opentelemetry.instrumentation.]   # prefixes of the instrumentation scope (tracer/meter name): drops a library's spans and metrics
 normalize:                   # optional
   strip_logger_prefix: "src."   # for suites that import the app as `src.<pkg>` but run it as `<pkg>`
 ```

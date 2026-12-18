@@ -125,3 +125,32 @@ def test_provider_passed_as_an_argument_including_observable_gauges(run):
     assert m["metrics"]["poll_total"]["labels"]["outcome"]["values"] == ["ok"]
     assert m["metrics"]["queue_depth"]["type"] == "gauge"
     assert m["metrics"]["queue_depth"]["labels"]["queue"]["values"] == ["main"]
+
+
+SCOPES = '''
+from opentelemetry import metrics, trace
+
+
+def test_two_libraries():
+    for scope in ("app", "opentelemetry.instrumentation.requests"):
+        with trace.get_tracer(scope).start_as_current_span("work") as span:
+            span.set_attribute("from", scope)
+        metrics.get_meter(scope).create_counter("hits").add(1, {"from": scope})
+    with trace.get_tracer("opentelemetry.instrumentation.requests").start_as_current_span("GET"):
+        pass
+'''
+
+
+def test_ignored_scopes_drop_the_libraries_spans_and_metrics_but_not_the_apps(run, pytester):
+    (pytester.path / "telemetry.yaml").write_text("ignore:\n  scopes: [opentelemetry.instrumentation.]\n")
+    _, manifest = run(SCOPES)
+    assert set(manifest["spans"]) == {"work"}
+    assert set(manifest["spans"]["work"]["attributes"]["from"]["values"]) == {"app"}
+    assert manifest["metrics"]["hits"]["labels"]["from"]["values"] == ["app"]
+    assert manifest["ignore"] == {"scopes": ["opentelemetry.instrumentation."]}
+
+
+def test_without_ignored_scopes_both_libraries_are_seen_and_merge_by_name(run):
+    _, manifest = run(SCOPES)
+    assert set(manifest["spans"]) == {"work", "GET"}
+    assert manifest["spans"]["work"]["attributes"]["from"]["values"] == ["app", "opentelemetry.instrumentation.requests"]
