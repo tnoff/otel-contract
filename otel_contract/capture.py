@@ -41,6 +41,7 @@ class Recorder:
 
     def __init__(self, log_source: str = "stdlib"):
         self.log_source = log_source
+        # Keyed by (instrumentation scope, name), so `ignore.scopes` can drop one library's telemetry later.
         self.metrics: dict = {}
         self.spans: defaultdict = defaultdict(lambda: defaultdict(set))
         self.logs: defaultdict = defaultdict(_new_log_entry)
@@ -56,7 +57,8 @@ class Recorder:
         """Note one metric measurement: instrument identity and the label values used."""
         instrument = measurement.instrument
         kind = type(instrument).__name__.lstrip("_").lower()
-        entry = self.metrics.setdefault(instrument.name, {
+        scope = instrument.instrumentation_scope.name
+        entry = self.metrics.setdefault((scope, instrument.name), {
             "type": _OBSERVABLE_KINDS.get(kind, kind),
             "unit": instrument.unit or "",
             "description": instrument.description or "",
@@ -67,30 +69,45 @@ class Recorder:
 
     def record_span(self, span) -> None:
         """Note one finished span: its name and the attribute values it carried."""
-        attributes = self.spans[span.name]  # a defaultdict: reading it registers the span
+        attributes = self.spans[(span.instrumentation_scope.name, span.name)]  # a defaultdict: reading registers it
         for key, value in (span.attributes or {}).items():
             attributes[key].add(str(value))
 
     def observe(self, ignore: dict, normalize: dict) -> dict:
         """The observation, minus ignored names and with logger names normalised."""
-        ignored_attributes = tuple(ignore.get("attributes", ())) + DEFAULT_IGNORED_ATTRIBUTES
-        ignored_loggers = tuple(ignore.get("loggers", ())) + DEFAULT_IGNORED_LOGGERS
-        ignored_spans = tuple(ignore.get("spans", ()))
+        attributes = tuple(ignore.get("attributes", ())) + DEFAULT_IGNORED_ATTRIBUTES
+        loggers = tuple(ignore.get("loggers", ())) + DEFAULT_IGNORED_LOGGERS
+        scopes = tuple(ignore.get("scopes", ()))
         strip = normalize.get("strip_logger_prefix", "")
-
-        def keep(keyed: dict) -> dict:
-            return {key: value for key, value in keyed.items() if not key.startswith(ignored_attributes)}
 
         def logger_name(name: str) -> str:
             return name[len(strip):] if strip and name.startswith(strip) else name
 
         return {
-            "metrics": {name: {**entry, "labels": keep(entry["labels"])} for name, entry in self.metrics.items()},
-            "spans": {name: keep(attributes) for name, attributes in self.spans.items()
-                      if not (ignored_spans and name.startswith(ignored_spans))},
-            "logs": {logger_name(name): {"levels": entry["levels"], "fields": keep(entry["fields"])}
-                     for name, entry in self.logs.items() if not name.startswith(ignored_loggers)},
+            "metrics": self._merged(self.metrics, scopes, (), attributes, "labels"),
+            "spans": self._merged(self.spans, scopes, tuple(ignore.get("spans", ())), attributes, None),
+            "logs": {logger_name(name): {"levels": entry["levels"], "fields": _keep(entry["fields"], attributes)}
+                     for name, entry in self.logs.items() if not name.startswith(loggers)},
         }
+
+    @staticmethod
+    def _merged(recorded: dict, scopes: tuple, names: tuple, attributes: tuple, key) -> dict:
+        """Entries keyed (scope, name) folded to name: ignored scopes and names dropped, values unioned.
+
+        ``key`` is the entry's label dict for metrics; spans are the label dict itself (key None)."""
+        merged: dict = {}
+        for (scope, name), entry in recorded.items():
+            if scope.startswith(scopes) or name.startswith(names):
+                continue
+            labels = _keep(entry if key is None else entry[key], attributes)
+            target = merged.setdefault(name, defaultdict(set) if key is None else {**entry, "labels": defaultdict(set)})
+            for label, values in labels.items():
+                (target if key is None else target["labels"])[label] |= values
+        return merged
+
+
+def _keep(keyed: dict, ignored_attributes: tuple) -> dict:
+    return {key: value for key, value in keyed.items() if not key.startswith(ignored_attributes)}
 
 
 class StdlibLogHandler(logging.Handler):
