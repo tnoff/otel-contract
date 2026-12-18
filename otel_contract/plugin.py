@@ -4,6 +4,8 @@ Compares the telemetry a test run emits with ``telemetry.yaml`` (see the README)
 
   --telemetry-update               rewrite the manifest and TELEMETRY.md from what was observed
   --telemetry-manifest PATH        manifest path (default <rootdir>/telemetry.yaml)
+  --telemetry-doc PATH             where --telemetry-update writes the rendered Markdown (default: the manifest's
+                                   `doc:` key, else TELEMETRY.md next to the manifest)
   --telemetry-max-values N         labels with more distinct values than N are written as unbounded
   --telemetry-export-weaver DIR    also write the manifest as a Weaver registry
   --telemetry-log-source           stdlib (default) or otel (what reaches the OTel log SDK)
@@ -64,6 +66,8 @@ def pytest_addoption(parser):
     group.addoption("--telemetry-update", action="store_true",
                     help="rewrite telemetry.yaml and TELEMETRY.md from observed telemetry")
     group.addoption("--telemetry-manifest", default=None, help="manifest path (default: <rootdir>/telemetry.yaml)")
+    group.addoption("--telemetry-doc", default=None,
+                    help="rendered Markdown path (default: the manifest's `doc:`, else TELEMETRY.md beside it)")
     group.addoption("--telemetry-max-values", type=int, default=10,
                     help="labels with more distinct values than this are written as unbounded")
     group.addoption("--telemetry-export-weaver", default=None, metavar="DIR",
@@ -123,6 +127,14 @@ def _manifest_path(config) -> Path:
     return Path(given) if given else Path(config.rootpath) / "telemetry.yaml"
 
 
+def _doc_path(config, manifest_path: Path, manifest: dict) -> Path:
+    """The rendered Markdown: the option, else the manifest's `doc:` (relative to the manifest), else beside it."""
+    given = config.getoption("telemetry_doc")
+    if given:
+        return Path(given)
+    return manifest_path.parent / manifest.get("doc", "TELEMETRY.md")
+
+
 def pytest_sessionfinish(session):
     """Compare what was observed with the manifest, and fail the run on drift."""
     config = session.config
@@ -135,8 +147,10 @@ def pytest_sessionfinish(session):
     if config.getoption("telemetry_update"):
         manifest = contract.update(manifest, observed, config.getoption("telemetry_max_values"))
         path.write_text(yaml.safe_dump(manifest, sort_keys=True), encoding="utf-8")
-        path.with_name("TELEMETRY.md").write_text(export.render(manifest), encoding="utf-8")
-        notes.append(f"manifest updated: {path}")
+        doc = _doc_path(config, path, manifest)
+        doc.parent.mkdir(parents=True, exist_ok=True)
+        doc.write_text(export.render(manifest), encoding="utf-8")
+        notes.append(f"manifest updated: {path}, rendered to {doc}")
     export_dir = config.getoption("telemetry_export_weaver")
     if export_dir and manifest:
         export.write_weaver(manifest, Path(export_dir))

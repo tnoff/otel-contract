@@ -46,6 +46,32 @@ def test_update_leaves_todo_description_failing(inner):
     assert "description still TODO" in res.stdout.str()
 
 
+def test_the_rendered_doc_goes_beside_the_manifest_by_default(inner, pytester):
+    inner(2, "status", "--telemetry-update")
+    assert (pytester.path / "TELEMETRY.md").exists()
+
+
+def test_the_manifest_can_say_where_the_rendered_doc_goes(inner, pytester):
+    inner(2, "status", "--telemetry-update")
+    manifest = pytester.path / "telemetry.yaml"
+    manifest.write_text("doc: docs/TELEMETRY.md\n" + manifest.read_text())
+    (pytester.path / "TELEMETRY.md").unlink()
+    inner(2, "status", "--telemetry-update")
+    assert "## Metrics" in (pytester.path / "docs" / "TELEMETRY.md").read_text()
+    assert not (pytester.path / "TELEMETRY.md").exists()
+    assert "doc: docs/TELEMETRY.md" in manifest.read_text()  # kept by the update
+
+
+def test_the_option_beats_the_manifest(inner, pytester):
+    target = pytester.path / "out" / "T.md"
+    inner(2, "status", "--telemetry-update")
+    manifest = pytester.path / "telemetry.yaml"
+    manifest.write_text("doc: docs/TELEMETRY.md\n" + manifest.read_text())
+    pytester.makepyfile(test_inner=APP_TEST.format(n=2, label="status"))
+    pytester.runpytest_subprocess("--telemetry-update", f"--telemetry-doc={target}")
+    assert target.exists() and not (pytester.path / "docs").exists()
+
+
 def test_new_label_value_and_new_label_fail(inner, pytester):
     inner(2, "status", "--telemetry-update")
     manifest = pytester.path / "telemetry.yaml"
