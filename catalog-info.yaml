@@ -1,0 +1,17 @@
+# Backstage catalog descriptor. Discovered automatically -- the portal's GitHub provider reads
+# catalog-info.yaml from the default branch of every repo the tnoff-backstage App can see, so adding this
+# file is the whole of onboarding. github.com/project-slug is derived by the portal, not written here.
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: otel-contract
+  description: >-
+    pytest plugin that makes a repo document the OpenTelemetry it emits (metrics, spans, and the shape of
+    its logs, with label cardinality) in telemetry.yaml and fails the test run when the document is wrong.
+    Pip-installable library with no runtime of its own.
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+spec:
+  type: library
+  owner: group:default/admin
+  lifecycle: production
