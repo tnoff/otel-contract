@@ -32,6 +32,10 @@ _STANDARD_RECORD_ATTRIBUTES = set(logging.LogRecord("", 0, "", 0, "", (), None).
     "message", "asctime", "taskName"}
 
 
+def _new_span_entry() -> dict:
+    return {"kind": set(), "attributes": defaultdict(set)}
+
+
 def _new_log_entry() -> dict:
     return {"levels": set(), "fields": defaultdict(set)}
 
@@ -43,7 +47,7 @@ class Recorder:
         self.log_source = log_source
         # Keyed by (instrumentation scope, name), so `ignore.scopes` can drop one library's telemetry later.
         self.metrics: dict = {}
-        self.spans: defaultdict = defaultdict(lambda: defaultdict(set))
+        self.spans: defaultdict = defaultdict(_new_span_entry)
         self.logs: defaultdict = defaultdict(_new_log_entry)
 
     def record_log(self, logger: str, level: str, fields: dict) -> None:
@@ -68,10 +72,11 @@ class Recorder:
             entry["labels"][key].add(str(value))
 
     def record_span(self, span) -> None:
-        """Note one finished span: its name and the attribute values it carried."""
-        attributes = self.spans[(span.instrumentation_scope.name, span.name)]  # a defaultdict: reading registers it
+        """Note one finished span: its name, its kind and the attribute values it carried."""
+        entry = self.spans[(span.instrumentation_scope.name, span.name)]
+        entry["kind"].add(span.kind.name.lower())
         for key, value in (span.attributes or {}).items():
-            attributes[key].add(str(value))
+            entry["attributes"][key].add(str(value))
 
     def observe(self, ignore: dict, normalize: dict) -> dict:
         """The observation, minus ignored names and with logger names normalised."""
@@ -85,24 +90,25 @@ class Recorder:
 
         return {
             "metrics": self._merged(self.metrics, scopes, (), attributes, "labels"),
-            "spans": self._merged(self.spans, scopes, tuple(ignore.get("spans", ())), attributes, None),
+            "spans": self._merged(self.spans, scopes, tuple(ignore.get("spans", ())), attributes, "attributes"),
             "logs": {logger_name(name): {"levels": entry["levels"], "fields": _keep(entry["fields"], attributes)}
                      for name, entry in self.logs.items() if not name.startswith(loggers)},
         }
 
     @staticmethod
-    def _merged(recorded: dict, scopes: tuple, names: tuple, attributes: tuple, key) -> dict:
+    def _merged(recorded: dict, scopes: tuple, names: tuple, attributes: tuple, section: str) -> dict:
         """Entries keyed (scope, name) folded to name: ignored scopes and names dropped, values unioned.
 
-        ``key`` is the entry's label dict for metrics; spans are the label dict itself (key None)."""
+        ``section`` is the key of the entry's label dict: ``labels`` for metrics, ``attributes`` for spans."""
         merged: dict = {}
         for (scope, name), entry in recorded.items():
             if scope.startswith(scopes) or name.startswith(names):
                 continue
-            labels = _keep(entry if key is None else entry[key], attributes)
-            target = merged.setdefault(name, defaultdict(set) if key is None else {**entry, "labels": defaultdict(set)})
-            for label, values in labels.items():
-                (target if key is None else target["labels"])[label] |= values
+            target = merged.setdefault(name, {**entry, section: defaultdict(set)})
+            if "kind" in entry:
+                target["kind"] = target["kind"] | entry["kind"]
+            for label, values in _keep(entry[section], attributes).items():
+                target[section][label] |= values
         return merged
 
 

@@ -40,6 +40,7 @@ metrics:
 spans:
   orders.place:
     description: Validate and accept one order
+    kind: internal                # internal | server | client | producer | consumer; a list if one name is used as several
     attributes:
       order.id: {unbounded: one per order; span attribute only, never a metric label}
 logs:
@@ -64,6 +65,10 @@ The three label kinds:
 | `values: [...]` | closed set | every observed value must be listed |
 | `bounded_by: <what>` + `max_values: N` | open set, but limited by something outside the code (config) | at most N distinct values |
 | `unbounded: <why>` | open set | a reason is required; **not allowed on metric labels**, since that is what blows up series counts |
+
+Every finished span is recorded, the root of a trace and its children alike: the manifest is keyed by span name, not
+by position in a trace, so it does not say which span is a root or who the parents are. `kind` is the OpenTelemetry
+span kind and is checked like the rest: a span used with an undocumented kind fails the run.
 
 ## How it observes
 
