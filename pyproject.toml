@@ -10,13 +10,15 @@ readme = "README.md"
 requires-python = ">=3.13"
 license = "BSD-2-Clause"
 license-files = ["LICENSE"]
-# Ranges, not exact pins: this is a plugin installed next to the consumer's own pytest, PyYAML and
-# OpenTelemetry SDK, and the consumers pin those themselves. The SDK range is narrow on purpose: the plugin
-# wraps opentelemetry.sdk.*._internal modules, so widen it only after the scenario tests pass on the new SDK.
+# Exact pins, as in the other tnoff libraries: what the plugin was tested against is what a consumer gets, and
+# Renovate bumps them here, behind this repo's CI. The cost is that a consumer which declares one of these itself
+# must keep it equal to the pin here, or pip refuses to resolve; bump the consumer and this file together. The SDK
+# is the one that matters: the plugin wraps opentelemetry.sdk.*._internal modules, so move it only after the
+# scenario tests pass on the new version.
 dependencies = [
-    "pytest>=9",
-    "PyYAML>=6",
-    "opentelemetry-sdk>=1.46.1,<1.47",
+    "pytest==9.2.0",
+    "PyYAML==6.0.5",
+    "opentelemetry-sdk==1.46.2",
 ]
 
 [project.entry-points.pytest11]
@@ -24,7 +26,6 @@ otel_contract = "otel_contract.plugin"
 
 [project.optional-dependencies]
 test = [
-    "pytest==9.2.0",
     "coverage==7.18.0",
     "tox==4.69.1",
     "pylint==4.2.0",
