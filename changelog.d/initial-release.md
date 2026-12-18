@@ -1,0 +1,1 @@
+Added the `otel_contract` pytest plugin: it records the metrics, spans and logs a test run emits and fails the run when they differ from the repo's `telemetry.yaml`, with `--telemetry-update` to regenerate the file and `--telemetry-export-weaver` to export it as a Weaver registry.

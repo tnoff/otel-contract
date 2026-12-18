@@ -1,2 +1,124 @@
 # otel-contract
-pytest plugin: document the OpenTelemetry a repo emits, and fail tests when the document is wrong
+
+A pytest plugin. If a repo sends OpenTelemetry data, it documents what it sends in `telemetry.yaml`, and
+its own test run fails when the document is wrong:
+
+- a metric, span, logger, label, attribute or log field that is not documented
+- a label value outside its documented enum, or more distinct values than a documented bound
+- an unbounded metric label, or an unbounded entry with no reason
+- a metric whose type or unit changed
+
+Documented but never observed is a warning, not a failure (tests may not cover everything).
+
+Traces and metrics are the contract. Logs are looser: only logger names, levels and structured
+(`extra=`) field keys, never message text.
+
+## Use
+
+```
+pip install "otel-contract @ git+https://github.com/tnoff/otel-contract@v0.1.0"   # dev/test dependency; not on PyPI. Loads via a pytest11 entry point
+pytest --telemetry-update          # write telemetry.yaml and TELEMETRY.md from what the tests emit
+git diff telemetry.yaml            # review it; this is the point
+pytest                             # from now on, drift fails the run
+```
+
+Review the generated diff by hand. The tests only see a few values, so `--telemetry-update` writes a
+label as a bounded enum when it saw 10 or fewer distinct values, even if the real set is open ended
+(order ids, user ids). Turn those into `unbounded` with a reason, or `bounded_by`.
+
+## telemetry.yaml
+
+```yaml
+metrics:
+  orders.placed:
+    type: counter            # counter | updowncounter | gauge | histogram
+    unit: "{order}"
+    description: Orders processed, by outcome
+    labels:
+      status: {values: [ok, rejected]}                       # bounded enum
+      namespace: {bounded_by: ConfigMap queries, max_values: 50}   # values come from config
+spans:
+  orders.place:
+    description: Validate and accept one order
+    attributes:
+      order.id: {unbounded: one per order; span attribute only, never a metric label}
+logs:
+  app.orders:
+    levels: [INFO, WARNING]
+    fields:
+      order_id: {unbounded: one per order; log content, not a Loki label}
+ignore:                      # optional
+  loggers: [noisy.]          # prefixes; `opentelemetry.` is always ignored
+  attributes: [net.]         # prefixes; `code.` is always ignored
+  spans: [GET ]              # prefixes
+normalize:                   # optional
+  strip_logger_prefix: "src."   # for suites that import the app as `src.<pkg>` but run it as `<pkg>`
+```
+
+The three label kinds:
+
+| kind | meaning | checked as |
+|---|---|---|
+| `values: [...]` | closed set | every observed value must be listed |
+| `bounded_by: <what>` + `max_values: N` | open set, but limited by something outside the code (config) | at most N distinct values |
+| `unbounded: <why>` | open set | a reason is required; **not allowed on metric labels**, since that is what blows up series counts |
+
+## How it observes
+
+The plugin wraps the OpenTelemetry SDK itself (span end, metric measurement, log processor emit), so it sees
+every provider in the process, including the throwaway per-test providers that some suites build or reset
+(hathor does). It also installs a global meter and tracer provider so code that expects "no provider" still
+emits recordable spans; `--telemetry-no-global-provider` turns that off.
+
+Two fixtures for code that takes a provider as an argument: `otel_meter_provider`, `otel_tracer_provider`.
+
+Logs have two sources:
+
+- `--telemetry-log-source=stdlib` (default): what the app logs through `logging`, before any handler filter.
+- `--telemetry-log-source=otel`: what reaches the OTel log SDK, i.e. after handler filters. Use this where a
+  filter strips fields before export (the hathor service's `MaskingFilter`).
+
+Loggers whose INFO/DEBUG lines a test run would otherwise miss: `--telemetry-capture-logger NAME` (repeatable)
+sets just that logger to DEBUG. **Do not raise the root logger.** A test that leaves a real OTLP log handler
+on the root logger will feed its own exporter's log lines back into itself and hang the run.
+
+## Options
+
+| option | |
+|---|---|
+| `--telemetry-update` | rewrite `telemetry.yaml` and `TELEMETRY.md`, keeping descriptions, reasons and bounds |
+| `--telemetry-manifest PATH` | manifest path (default `<rootdir>/telemetry.yaml`); one per service in a monorepo |
+| `--telemetry-max-values N` | labels with more distinct values are written as `unbounded: TODO` (default 10) |
+| `--telemetry-export-weaver DIR` | also write the manifest as a Weaver registry |
+| `--telemetry-log-source` | `stdlib` or `otel` |
+| `--telemetry-capture-logger NAME` | repeatable |
+| `--telemetry-no-global-provider` | |
+
+A `TODO` anywhere (a generated unbounded reason, a span description) fails the run until someone fills it in.
+
+## Weaver
+
+`--telemetry-export-weaver DIR` writes metrics and spans as an [OpenTelemetry Weaver](https://github.com/open-telemetry/weaver)
+v2 registry. `weaver registry check -r DIR` validates it (do not pass `--future`: v2 is flagged as not yet stable).
+For `weaver registry live-check` use `--v2 --search-all-attributes`. Weaver on its own does not flag an undocumented
+span name, reports an out-of-enum value only at "information" level, and has no cardinality concept, which is why
+this manifest, and not the Weaver registry, is the source of truth. Logs are not exported.
+
+## Caveats
+
+- The tap imports `opentelemetry.sdk.metrics._internal.*` and `opentelemetry.sdk.logs._internal`. The SDK range in
+  `pyproject.toml` is pinned (`>=1.46.1,<1.47`); widen it only after the scenario tests pass.
+- Installing a global provider makes spans recording in suites that assumed they were not. Assertions on span status
+  may notice.
+- It cannot see what is not exercised. A metric only emitted in a code path no test reaches is not in the manifest.
+
+## Development
+
+```
+python3.13 -m venv .venv && .venv/bin/pip install -e '.[test]'
+tox                      # py313, py314, py315: tests at 100% coverage, then pylint and bandit on 3.15
+```
+
+Plugin behavior runs in subprocesses (OTel providers are process-global, one per process), so coverage uses
+`coverage run -m pytest` with subprocess patching rather than `pytest --cov`. The Weaver check test needs the
+`weaver` binary on `PATH` or in `WEAVER_BIN`; it is skipped otherwise.

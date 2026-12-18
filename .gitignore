@@ -1,0 +1,12 @@
+build/
+*.egg-info/
+*.pyc
+htmlcov/
+.tox/
+.coverage
+.coverage.*
+CLAUDE.md
+venv/
+.venv*/
+coverage.xml
+dictionary.dic

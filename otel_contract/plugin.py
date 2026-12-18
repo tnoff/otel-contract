@@ -1,0 +1,160 @@
+"""pytest plugin, loaded through the ``pytest11`` entry point: no conftest or ``-p`` needed.
+
+Compares the telemetry a test run emits with ``telemetry.yaml`` (see the README). Options:
+
+  --telemetry-update               rewrite the manifest and TELEMETRY.md from what was observed
+  --telemetry-manifest PATH        manifest path (default <rootdir>/telemetry.yaml)
+  --telemetry-max-values N         labels with more distinct values than N are written as unbounded
+  --telemetry-export-weaver DIR    also write the manifest as a Weaver registry
+  --telemetry-log-source           stdlib (default) or otel (what reaches the OTel log SDK)
+  --telemetry-capture-logger NAME  set NAME to DEBUG while testing (repeatable)
+  --telemetry-no-global-provider   do not install global providers
+"""
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+import yaml
+from opentelemetry import metrics, trace
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from opentelemetry.sdk.trace import TracerProvider
+
+from otel_contract import capture, contract, export
+
+
+@dataclass
+class _Providers:
+    reader: InMemoryMetricReader = field(default_factory=InMemoryMetricReader)
+    meter: MeterProvider | None = None
+    tracer: TracerProvider | None = None
+
+
+@dataclass
+class _LogState:
+    handler: capture.StdlibLogHandler | None = None
+    levels: dict = field(default_factory=dict)
+
+
+@dataclass
+class _Report:
+    errors: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+    done: bool = False
+
+
+@dataclass
+class _Session:
+    """Everything the plugin holds for one pytest session."""
+
+    recorder: capture.Recorder = field(default_factory=capture.Recorder)
+    providers: _Providers = field(default_factory=_Providers)
+    logs: _LogState = field(default_factory=_LogState)
+    report: _Report = field(default_factory=_Report)
+    taps: list = field(default_factory=list)
+
+
+_SESSION = _Session()
+
+
+def pytest_addoption(parser):
+    """Register the --telemetry-* options."""
+    group = parser.getgroup("telemetry")
+    group.addoption("--telemetry-update", action="store_true",
+                    help="rewrite telemetry.yaml and TELEMETRY.md from observed telemetry")
+    group.addoption("--telemetry-manifest", default=None, help="manifest path (default: <rootdir>/telemetry.yaml)")
+    group.addoption("--telemetry-max-values", type=int, default=10,
+                    help="labels with more distinct values than this are written as unbounded")
+    group.addoption("--telemetry-export-weaver", default=None, metavar="DIR",
+                    help="write the manifest as a Weaver registry to DIR (metrics and spans only)")
+    group.addoption("--telemetry-log-source", choices=["stdlib", "otel"], default="stdlib",
+                    help="stdlib: what the app logs. otel: what reaches the OTel log SDK, after handler filters")
+    group.addoption("--telemetry-capture-logger", action="append", default=[], metavar="NAME",
+                    help="set this logger to DEBUG while testing so its INFO/DEBUG lines are seen (repeatable). "
+                         "Deliberately not the root logger: a real OTLP log handler left on root by a test feeds "
+                         "back on its own exporter's log lines and hangs the run")
+    group.addoption("--telemetry-no-global-provider", action="store_true",
+                    help="do not install global providers (code with no provider then emits non-recording spans)")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config):
+    """Install the taps and providers before any app module creates an instrument or a tracer."""
+    log_source = config.getoption("telemetry_log_source")
+    _SESSION.recorder = capture.Recorder(log_source)
+    _SESSION.taps = capture.install_taps(_SESSION.recorder)
+    if not config.getoption("telemetry_no_global_provider"):
+        _SESSION.providers.meter = MeterProvider(metric_readers=[_SESSION.providers.reader])
+        metrics.set_meter_provider(_SESSION.providers.meter)
+        _SESSION.providers.tracer = TracerProvider()
+        trace.set_tracer_provider(_SESSION.providers.tracer)
+    if log_source == "stdlib":
+        _SESSION.logs.handler = capture.StdlibLogHandler(_SESSION.recorder)
+        logging.getLogger().addHandler(_SESSION.logs.handler)
+        for name in config.getoption("telemetry_capture_logger"):
+            _SESSION.logs.levels[name] = logging.getLogger(name).level
+            logging.getLogger(name).setLevel(logging.DEBUG)
+
+
+def pytest_unconfigure():
+    """Put the loggers and the SDK back as they were."""
+    if _SESSION.logs.handler is not None:
+        logging.getLogger().removeHandler(_SESSION.logs.handler)
+    for name, level in _SESSION.logs.levels.items():
+        logging.getLogger(name).setLevel(level)
+    capture.remove_taps(_SESSION.taps)
+
+
+@pytest.fixture
+def otel_meter_provider():
+    """A real MeterProvider for code that takes the provider as an argument."""
+    return _SESSION.providers.meter or MeterProvider(metric_readers=[_SESSION.providers.reader])
+
+
+@pytest.fixture
+def otel_tracer_provider():
+    """A real TracerProvider for code that takes the provider as an argument."""
+    return _SESSION.providers.tracer or TracerProvider()
+
+
+def _manifest_path(config) -> Path:
+    given = config.getoption("telemetry_manifest")
+    return Path(given) if given else Path(config.rootpath) / "telemetry.yaml"
+
+
+def pytest_sessionfinish(session):
+    """Compare what was observed with the manifest, and fail the run on drift."""
+    config = session.config
+    path = _manifest_path(config)
+    manifest = (yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else None) or {}
+    if _SESSION.providers.meter is not None:  # observable instruments only report when a reader collects
+        _SESSION.providers.reader.get_metrics_data()
+    observed = _SESSION.recorder.observe(manifest.get("ignore", {}), manifest.get("normalize", {}))
+    notes = []
+    if config.getoption("telemetry_update"):
+        manifest = contract.update(manifest, observed, config.getoption("telemetry_max_values"))
+        path.write_text(yaml.safe_dump(manifest, sort_keys=True), encoding="utf-8")
+        path.with_name("TELEMETRY.md").write_text(export.render(manifest), encoding="utf-8")
+        notes.append(f"manifest updated: {path}")
+    export_dir = config.getoption("telemetry_export_weaver")
+    if export_dir and manifest:
+        export.write_weaver(manifest, Path(export_dir))
+    errors, warnings = contract.check(manifest, observed)
+    _SESSION.report = _Report(errors, warnings + notes, True)
+    if errors and session.exitstatus == pytest.ExitCode.OK:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter):
+    """Print the contract result after the test summary."""
+    report = _SESSION.report
+    if not report.done:
+        return
+    terminalreporter.section("telemetry contract")
+    for warning in report.warnings:
+        terminalreporter.write_line(f"warning: {warning}", yellow=True)
+    for error in report.errors:
+        terminalreporter.write_line(f"FAIL: {error}", red=True)
+    if not report.errors:
+        terminalreporter.write_line("telemetry matches telemetry.yaml", green=True)

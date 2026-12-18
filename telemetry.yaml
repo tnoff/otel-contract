@@ -1,0 +1,65 @@
+logs:
+  app.orders:
+    fields:
+      order_id:
+        values:
+        - o-1
+        - o-2
+        - o-3
+        - o-5
+      reason:
+        values:
+        - invalid
+    levels:
+    - INFO
+    - WARNING
+metrics:
+  orders.pending:
+    description: Orders accepted but not yet shipped
+    labels:
+      region:
+        values:
+        - eu
+        - other
+        - us
+    type: updowncounter
+    unit: '{order}'
+  orders.placed:
+    description: Orders processed, by outcome
+    labels:
+      region:
+        values:
+        - eu
+        - other
+        - us
+      status:
+        values:
+        - ok
+        - rejected
+    type: counter
+    unit: '{order}'
+  orders.processing.duration:
+    description: Time spent processing an order
+    labels:
+      status:
+        values:
+        - ok
+        - rejected
+    type: histogram
+    unit: s
+spans:
+  orders.place:
+    attributes:
+      order.id:
+        unbounded: one per order; trace attribute, never a metric label
+      order.region:
+        values:
+        - eu
+        - mars
+        - us
+    description: Validate and accept one order
+  orders.ship:
+    attributes:
+      order.id:
+        unbounded: one per order; trace attribute, never a metric label
+    description: Mark an accepted order as shipped

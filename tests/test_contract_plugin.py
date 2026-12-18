@@ -1,0 +1,128 @@
+"""Run the plugin against throwaway apps in a subprocess (OTel providers are process-global)."""
+import pytest
+import yaml
+from otel_contract import plugin
+
+APP_TEST = '''
+from opentelemetry import metrics, trace
+import logging
+
+meter = metrics.get_meter("x")
+hits = meter.create_counter("hits", unit="1")
+tracer = trace.get_tracer("x")
+log = logging.getLogger("x")
+log.setLevel(logging.INFO)
+
+def test_it():
+    for i in range({n}):
+        hits.add(1, {{"{label}": "v%d" % i}})
+    with tracer.start_as_current_span("work") as s:
+        s.set_attribute("k", "v")
+    log.info("hello")
+'''
+
+
+@pytest.fixture
+def inner(pytester):
+    pytester.makeini("[pytest]\n")  # the plugin loads through its entry point
+
+    def run(n=2, label="status", flag=None):
+        pytester.makepyfile(test_inner=APP_TEST.format(n=n, label=label))
+        return pytester.runpytest_subprocess(*([flag] if flag else []))
+
+    return run
+
+
+def test_undocumented_telemetry_fails(inner):
+    res = inner()
+    assert res.ret == 1
+    res.stdout.fnmatch_lines(["*FAIL: metric 'hits': undocumented*", "*FAIL: span 'work': undocumented*",
+                              "*FAIL: logger 'x': undocumented*"])
+
+
+def test_update_leaves_todo_description_failing(inner):
+    assert inner(2, "status", "--telemetry-update").ret == 1  # span description is still TODO
+    res = inner()
+    assert "description still TODO" in res.stdout.str()
+
+
+def test_new_label_value_and_new_label_fail(inner, pytester):
+    inner(2, "status", "--telemetry-update")
+    manifest = pytester.path / "telemetry.yaml"
+    manifest.write_text(manifest.read_text().replace("TODO: describe", "ok"))
+    assert inner().ret == 0
+    res = inner(3)
+    assert res.ret == 1
+    res.stdout.fnmatch_lines(["*'status' has undocumented values [[]v2[]]*"])
+    res = inner(2, "user_id")
+    res.stdout.fnmatch_lines(["*undocumented 'user_id'*"])
+
+
+def test_high_cardinality_metric_label_is_rejected(inner):
+    res = inner(25, "user_id", "--telemetry-update")
+    assert res.ret == 1
+    res.stdout.fnmatch_lines(["*'user_id' is unbounded; metric labels must be bounded*"])
+
+
+def test_config_bounded_label_allows_new_values_up_to_the_limit(inner, pytester):
+    inner(3, "ns", "--telemetry-update")
+    manifest = pytester.path / "telemetry.yaml"
+    doc = yaml.safe_load(manifest.read_text().replace("TODO: describe", "ok"))
+    doc["metrics"]["hits"]["labels"]["ns"] = {"bounded_by": "ConfigMap queries", "max_values": 5}
+    manifest.write_text(yaml.safe_dump(doc))
+    assert inner(5, "ns").ret == 0
+    res = inner(6, "ns")
+    assert res.ret == 1
+    res.stdout.fnmatch_lines(["*'ns' has 6 distinct values, above max_values 5*"])
+
+
+def test_capture_logger_lowers_one_logger_and_restores_it(pytester):
+    pytester.makeini("[pytest]\n")
+    pytester.makepyfile(test_levels='''
+import logging
+
+def test_it():
+    assert logging.getLogger("my.app").level == logging.DEBUG
+    assert logging.getLogger().level == logging.WARNING
+''')
+    res = pytester.runpytest_subprocess("--telemetry-capture-logger=my.app")
+    res.assert_outcomes(passed=1)
+
+
+def test_export_flag_writes_a_weaver_registry(inner, pytester):
+    inner(2, "status", "--telemetry-update")
+    assert inner(2, "status", f"--telemetry-export-weaver={pytester.path / 'registry'}").ret == 1  # span TODO
+    assert (pytester.path / "registry" / "contract.yaml").exists()
+    assert (pytester.path / "registry" / "manifest.yaml").exists()
+
+
+def test_a_failing_tap_does_not_break_the_app(pytester):
+    pytester.makeini("[pytest]\n")
+    pytester.makepyfile(test_tapfail='''
+from opentelemetry import trace
+from otel_contract import capture
+
+def test_it(monkeypatch):
+    def boom(self, span):
+        raise TypeError("tap bug")
+    monkeypatch.setattr(capture.Recorder, "record_span", boom)
+    trace.get_tracer("t").start_span("s").end()
+''')
+    res = pytester.runpytest_subprocess()
+    res.assert_outcomes(passed=1)
+
+
+def test_tracer_provider_fixture_is_the_global_one(pytester):
+    pytester.makeini("[pytest]\n")
+    pytester.makepyfile(test_fixture='''
+from opentelemetry import trace
+
+def test_it(otel_tracer_provider):
+    assert otel_tracer_provider is trace.get_tracer_provider()
+''')
+    pytester.runpytest_subprocess().assert_outcomes(passed=1)
+
+
+def test_the_summary_is_silent_until_the_session_has_finished():
+    # in-process: nothing has been reported yet while tests run
+    assert plugin.pytest_terminal_summary(None) is None
