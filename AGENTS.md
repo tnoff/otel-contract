@@ -31,7 +31,7 @@ plugin's own dogfood: `tests/test_orders.py` fails when they drift.
 - **Tests run plugin behaviour in `pytester` subprocesses**, because OpenTelemetry providers are one per
   process. Coverage therefore comes from `coverage run -m pytest` with subprocess patching (see `tox.ini` and
   `[tool.coverage.*]`), not `pytest --cov`, which reads about 25% for the plugin. The gate is 100% line and branch.
-- **The SDK taps wrap private modules** (`opentelemetry.sdk.*._internal`). The dependency range is narrow on
+- **The SDK taps wrap private modules** (`opentelemetry.sdk.*._internal`). The dependencies are pinned exactly, the SDK on
   purpose; widen it only after the scenario tests in `tests/test_tap_scenarios.py` pass on the new SDK.
 - **No pylint suppressions**, and above all not `duplicate-code`. Split the function or group the state instead.
   Judge pylint by its exit code, not its score.

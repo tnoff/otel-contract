@@ -109,8 +109,9 @@ this manifest, and not the Weaver registry, is the source of truth. Logs are not
 
 ## Caveats
 
-- The tap imports `opentelemetry.sdk.metrics._internal.*` and `opentelemetry.sdk.logs._internal`. The SDK range in
-  `pyproject.toml` is pinned (`>=1.46.1,<1.47`); widen it only after the scenario tests pass.
+- The tap imports `opentelemetry.sdk.metrics._internal.*` and `opentelemetry.sdk.logs._internal`. The SDK version in
+  `pyproject.toml` is pinned exactly (`==1.46.2`), like `pytest` and `PyYAML`; a consumer that declares them itself must
+  match. Move the SDK only after the scenario tests pass.
 - Installing a global provider makes spans recording in suites that assumed they were not. Assertions on span status
   may notice.
 - It cannot see what is not exercised. A metric only emitted in a code path no test reaches is not in the manifest.

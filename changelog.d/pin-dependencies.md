@@ -1,0 +1,1 @@
+Pinned the runtime dependencies exactly (`pytest==9.2.0`, `PyYAML==6.0.5`, `opentelemetry-sdk==1.46.2`) instead of ranges, so what the plugin is tested against is what a consumer installs. A consumer that declares one of them itself must now keep it equal to the pin, or pip will not resolve.
