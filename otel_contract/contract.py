@@ -71,11 +71,20 @@ def _check_metric(name: str, spec: dict, observed: dict) -> tuple[list, list]:
     return errors + key_errors, warnings
 
 
+def kinds(spec: dict) -> set:
+    """The documented span kinds: ``kind`` is one name, or a list when a span name is used with several."""
+    declared = spec.get("kind", [])
+    return set([declared] if isinstance(declared, str) else declared)
+
+
 def _check_span(name: str, spec: dict, observed: dict) -> tuple[list, list]:
     errors = []
     if str(spec.get("description", "")).startswith(TODO):
         errors.append(f"span '{name}': description still TODO")
-    key_errors, warnings = check_keys(f"span '{name}'", spec.get("attributes", {}), observed, True)
+    if observed["kind"] - kinds(spec):
+        errors.append(f"span '{name}': kind {fmt(observed['kind'])} is not documented "
+                      f"(documented: {fmt(kinds(spec)) if kinds(spec) else 'none'})")
+    key_errors, warnings = check_keys(f"span '{name}'", spec.get("attributes", {}), observed["attributes"], True)
     return errors + key_errors, warnings
 
 
@@ -125,6 +134,11 @@ def _merge_keys(declared: dict, observed: dict, max_values: int) -> dict:
     return merged
 
 
+def _merge_kind(found: set):
+    """One kind is written as a string, several as a sorted list."""
+    return next(iter(found)) if len(found) == 1 else sorted(found)
+
+
 def update(manifest: dict, obs: dict, max_values: int) -> dict:
     """Merge an observation into the manifest, keeping descriptions, reasons and bounds already written."""
     merged: dict = {"metrics": {}, "spans": {}, "logs": {}}
@@ -143,7 +157,8 @@ def update(manifest: dict, obs: dict, max_values: int) -> dict:
         old = manifest.get("spans", {}).get(name, {})
         merged["spans"][name] = {
             "description": old.get("description", f"{TODO}: describe"),
-            "attributes": _merge_keys(old.get("attributes", {}), observed, max_values),
+            "kind": _merge_kind(kinds(old) | observed["kind"]),
+            "attributes": _merge_keys(old.get("attributes", {}), observed["attributes"], max_values),
         }
     for name, observed in obs["logs"].items():
         old = manifest.get("logs", {}).get(name, {})

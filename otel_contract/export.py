@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+from . import contract
+
 #: Set by the SDK on every signal; without them Weaver live-check reports each as a violation.
 RESOURCE_ATTRIBUTES = ("service.name", "service.instance.id", "telemetry.sdk.name",
                        "telemetry.sdk.language", "telemetry.sdk.version")
@@ -64,7 +66,7 @@ def to_weaver(manifest: dict) -> dict:
                 "brief": metric.get("description") or name,
                 "attributes": [{"ref": key} for key in sorted(metric.get("labels", {}))]}
                for name, metric in sorted(manifest.get("metrics", {}).items())]
-    spans = [{"type": name, "kind": "internal", "stability": "stable", "requirement_level": "recommended",
+    spans = [{"type": name, "kind": sorted(contract.kinds(span) or {"internal"})[0], "stability": "stable", "requirement_level": "recommended",
               "brief": span.get("description") or name, "name": {"note": "Fixed span name", "templates": [name]},
               "attributes": [{"ref": key} for key in sorted(span.get("attributes", {}))]}
              for name, span in sorted(manifest.get("spans", {}).items())]
@@ -106,9 +108,10 @@ def render(manifest: dict) -> str:
     for name, metric in sorted(manifest["metrics"].items()):
         lines.append(f"| `{name}` | {metric['type']} | {metric['unit'] or '-'} | {metric['description']} "
                      f"| {_describe_keys(metric['labels'])} |")
-    lines += ["", "## Spans", "", "| name | description | attributes |", "|---|---|---|"]
+    lines += ["", "## Spans", "", "| name | kind | description | attributes |", "|---|---|---|---|"]
     for name, span in sorted(manifest["spans"].items()):
-        lines.append(f"| `{name}` | {span['description']} | {_describe_keys(span['attributes'])} |")
+        lines.append(f"| `{name}` | {', '.join(sorted(contract.kinds(span))) or '-'} | {span['description']} "
+                     f"| {_describe_keys(span['attributes'])} |")
     lines += ["", "## Logs", "", "| logger | levels | structured fields |", "|---|---|---|"]
     for name, logger in sorted(manifest["logs"].items()):
         lines.append(f"| `{name}` | {', '.join(logger['levels'])} | {_describe_keys(logger['fields'])} |")

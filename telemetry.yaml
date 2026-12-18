@@ -59,8 +59,10 @@ spans:
         - mars
         - us
     description: Validate and accept one order
+    kind: internal
   orders.ship:
     attributes:
       order.id:
         unbounded: one per order; trace attribute, never a metric label
     description: Mark an accepted order as shipped
+    kind: internal

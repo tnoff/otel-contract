@@ -154,3 +154,24 @@ def test_without_ignored_scopes_both_libraries_are_seen_and_merge_by_name(run):
     _, manifest = run(SCOPES)
     assert set(manifest["spans"]) == {"work", "GET"}
     assert manifest["spans"]["work"]["attributes"]["from"]["values"] == ["app", "opentelemetry.instrumentation.requests"]
+
+
+KINDS = '''
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
+
+
+def test_kinds():
+    tracer = trace.get_tracer("app")
+    with tracer.start_as_current_span("handle", kind=SpanKind.SERVER):
+        with tracer.start_as_current_span("fetch", kind=SpanKind.CLIENT):
+            pass
+        with tracer.start_as_current_span("local"):
+            pass
+'''
+
+
+def test_the_span_kind_is_recorded_for_root_and_child_spans_alike(run):
+    _, manifest = run(KINDS)
+    assert {name: spec["kind"] for name, spec in manifest["spans"].items()} == {
+        "handle": "server", "fetch": "client", "local": "internal"}
