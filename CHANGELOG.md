@@ -4,6 +4,12 @@ All notable changes to otel-contract will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.4.0] - 2026-12-18
+
+### Changed
+
+- Added the span kind to the manifest: each span in `telemetry.yaml` now has a `kind` (`internal`, `server`, `client`, `producer` or `consumer`; a list when one span name is used with several), recorded by `--telemetry-update`, checked on every run, shown as a column in the rendered page and passed to the Weaver export instead of a fixed `internal`. **A manifest without `kind` on its spans now fails until `pytest --telemetry-update` fills it in.**
+
 ## [0.3.1] - 2026-12-18
 
 ### Changed
