@@ -4,6 +4,12 @@ All notable changes to otel-contract will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.3.1] - 2026-12-18
+
+### Changed
+
+- Pinned the runtime dependencies exactly (`pytest==9.2.0`, `PyYAML==6.0.5`, `opentelemetry-sdk==1.46.2`) instead of ranges, so what the plugin is tested against is what a consumer installs. A consumer that declares one of them itself must now keep it equal to the pin, or pip will not resolve.
+
 ## [0.3.0] - 2026-12-18
 
 ### Changed
