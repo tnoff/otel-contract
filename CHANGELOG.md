@@ -4,6 +4,12 @@ All notable changes to otel-contract will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.2.0] - 2026-12-18
+
+### Changed
+
+- Added a `doc:` key to `telemetry.yaml` and a `--telemetry-doc` option that choose where `--telemetry-update` writes the rendered Markdown, relative to the manifest, so a repo can keep `telemetry.yaml` at the root and the rendered page in `docs/`. The default is unchanged: `TELEMETRY.md` beside the manifest. `--telemetry-update` also creates the directory if it is missing and keeps the `doc:` key.
+
 ## [0.1.0] - 2026-12-18
 
 ### Changed
