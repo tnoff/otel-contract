@@ -1,1 +1,0 @@
-Added `--telemetry-collect-each-test`, which also reads observable gauges after every test body, while the fixtures and objects their callbacks read are still alive. By default they are read once when the session ends, so a gauge over state a test tears down (a loop heartbeat, which phase a pod is in) was never observed.
