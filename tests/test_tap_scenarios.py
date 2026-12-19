@@ -175,3 +175,40 @@ def test_the_span_kind_is_recorded_for_root_and_child_spans_alike(run):
     _, manifest = run(KINDS)
     assert {name: spec["kind"] for name, spec in manifest["spans"].items()} == {
         "handle": "server", "fetch": "client", "local": "internal"}
+
+
+# A gauge that reads state the test sets up and tears down: read at the end of the session it reports nothing.
+STATE_BOUND_GAUGE = '''
+import pytest
+from opentelemetry import metrics
+from opentelemetry.metrics import Observation
+
+RUNNING = []
+
+
+@pytest.fixture
+def worker():
+    RUNNING.append("sync")
+    yield
+    RUNNING.clear()
+
+
+def test_worker(worker):
+    metrics.get_meter("app").create_observable_gauge(
+        "heartbeat", unit="1", callbacks=[lambda _o: [Observation(1, {"background_job": job}) for job in RUNNING]])
+'''
+
+
+def test_a_gauge_over_torn_down_state_is_not_seen_by_default(run):
+    _, m = run(STATE_BOUND_GAUGE)
+    assert "heartbeat" not in m["metrics"]
+
+
+def test_collect_each_test_sees_a_gauge_over_state_that_is_gone_by_the_end(run):
+    _, m = run(STATE_BOUND_GAUGE, "--telemetry-collect-each-test")
+    assert m["metrics"]["heartbeat"]["labels"]["background_job"]["values"] == ["sync"]
+
+
+def test_collect_each_test_with_no_global_provider_does_nothing_and_says_so(run):
+    res, _ = run(STATE_BOUND_GAUGE, "--telemetry-collect-each-test", "--telemetry-no-global-provider")
+    res.stdout.fnmatch_lines(["*no telemetry observed at all*"])

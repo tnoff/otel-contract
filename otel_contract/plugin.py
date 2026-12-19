@@ -78,6 +78,9 @@ def pytest_addoption(parser):
                     help="set this logger to DEBUG while testing so its INFO/DEBUG lines are seen (repeatable). "
                          "Deliberately not the root logger: a real OTLP log handler left on root by a test feeds "
                          "back on its own exporter's log lines and hangs the run")
+    group.addoption("--telemetry-collect-each-test", action="store_true",
+                    help="also read observable gauges after every test body, while what they read is still alive "
+                         "(by default they are read once, when the session ends)")
     group.addoption("--telemetry-no-global-provider", action="store_true",
                     help="do not install global providers (code with no provider then emits non-recording spans)")
 
@@ -133,6 +136,16 @@ def _doc_path(config, manifest_path: Path, manifest: dict) -> Path:
     if given:
         return Path(given)
     return manifest_path.parent / manifest.get("doc", "TELEMETRY.md")
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    """Optionally read the observable gauges once the test body has run, before its fixtures are torn down."""
+    try:
+        return (yield)
+    finally:
+        if item.config.getoption("telemetry_collect_each_test") and _SESSION.providers.meter is not None:
+            _SESSION.providers.reader.get_metrics_data()
 
 
 def pytest_sessionfinish(session):
