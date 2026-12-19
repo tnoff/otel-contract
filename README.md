@@ -78,7 +78,7 @@ every provider in the process, including the throwaway per-test providers that s
 emits recordable spans; `--telemetry-no-global-provider` turns that off.
 
 Observable gauges are only read when a reader collects, which by default is once, when the session ends. A gauge whose
-callback reads state that a test sets up and tears down (a loop's health, a pod's lifecycle phase) has nothing to report
+callback reads state that a test sets up and tears down (a loop's health, which phase a pod is in) has nothing to report
 by then, so it is never seen. `--telemetry-collect-each-test` also collects after each test body, while its fixtures
 are still alive. It costs one collection per test and runs every gauge callback each time, so leave it off for suites
 whose callbacks are slow or have side effects.
