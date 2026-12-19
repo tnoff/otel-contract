@@ -77,6 +77,12 @@ every provider in the process, including the throwaway per-test providers that s
 (hathor does). It also installs a global meter and tracer provider so code that expects "no provider" still
 emits recordable spans; `--telemetry-no-global-provider` turns that off.
 
+Observable gauges are only read when a reader collects, which by default is once, when the session ends. A gauge whose
+callback reads state that a test sets up and tears down (a loop's health, a pod's lifecycle phase) has nothing to report
+by then, so it is never seen. `--telemetry-collect-each-test` also collects after each test body, while its fixtures
+are still alive. It costs one collection per test and runs every gauge callback each time, so leave it off for suites
+whose callbacks are slow or have side effects.
+
 Two fixtures for code that takes a provider as an argument: `otel_meter_provider`, `otel_tracer_provider`.
 
 Logs have two sources:
@@ -100,6 +106,7 @@ on the root logger will feed its own exporter's log lines back into itself and h
 | `--telemetry-export-weaver DIR` | also write the manifest as a Weaver registry |
 | `--telemetry-log-source` | `stdlib` or `otel` |
 | `--telemetry-capture-logger NAME` | repeatable |
+| `--telemetry-collect-each-test` | also read observable gauges after every test body (see below) |
 | `--telemetry-no-global-provider` | |
 
 A `TODO` anywhere (a generated unbounded reason, a span description) fails the run until someone fills it in.
