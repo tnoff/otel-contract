@@ -4,6 +4,12 @@ All notable changes to otel-contract will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.6.0] - 2026-12-20
+
+### Changed
+
+- A manifest can now say which service it describes and how far to trust it: `service`, `component`, `source` (`observed` or `manual`) and `verified_by` (`ci`, `live` or `none`), or a `services:` map that assigns the manifest's spans, metrics and loggers to several services. The values are checked on every run and `--telemetry-update` keeps them. All the keys are optional, so existing manifests are unchanged.
+
 ## [0.5.0] - 2026-12-19
 
 ### Changed
