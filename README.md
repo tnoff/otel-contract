@@ -48,6 +48,10 @@ logs:
     levels: [INFO, WARNING]
     fields:
       order_id: {unbounded: one per order; log content, not a Loki label}
+service: hathor-sync         # optional: the service.name this manifest's telemetry is emitted under
+component: hathor            # optional: the Backstage component, when it is not the service name
+source: observed             # optional: observed (default, the tests check it) | manual (written by hand)
+verified_by: ci              # optional: ci (default) | live (checked against the backends) | none
 doc: docs/TELEMETRY.md       # optional: where the rendered Markdown goes, relative to this file (default TELEMETRY.md beside it)
 ignore:                      # optional
   loggers: [noisy.]          # prefixes; `opentelemetry.` is always ignored
@@ -57,6 +61,24 @@ ignore:                      # optional
 normalize:                   # optional
   strip_logger_prefix: "src."   # for suites that import the app as `src.<pkg>` but run it as `<pkg>`
 ```
+
+`service`, `component`, `source` and `verified_by` say what the manifest describes and how far to trust it. A
+repo whose one manifest covers several services (a server, a sync job, a smoke test) writes `services:` instead of
+`service:`, listing which of the signals above each one emits; the signals themselves stay in the sections above,
+so nothing is written twice:
+
+```yaml
+services:
+  hathor-sync:
+    spans: [hathor.sync, hathor.upload]
+    logs: [hathor]
+  hathor-server:
+    spans: [hathor.serve]
+```
+
+A name must exist in the manifest and belongs to one service; a signal no service claims is a warning. A manifest
+written by hand (`source: manual`) cannot say `verified_by: ci`. The keys are optional, and `--telemetry-update`
+keeps them.
 
 The three label kinds:
 

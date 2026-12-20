@@ -80,3 +80,65 @@ def test_render_has_a_kind_column_and_weaver_gets_the_kind():
     assert "| name | kind | description | attributes |" in text and "| `a` | server | d |" in text and "| `b` | - | d |" in text
     registry = export.to_weaver(manifest)["contract.yaml"]["spans"]
     assert {entry["type"]: entry["kind"] for entry in registry} == {"a": "server", "b": "internal"}
+
+
+SIGNALS = {"spans": {"a": {"description": "x", "kind": "internal"}, "b": {"description": "x", "kind": "internal"}},
+           "logs": {"app": {"levels": ["INFO"]}}}
+
+
+def test_a_manifest_without_identity_keys_is_fine():
+    assert contract.check_identity(SIGNALS) == ([], [])
+
+
+def test_identity_keys_that_are_well_formed_pass():
+    manifest = {"service": "hathor-sync", "component": "hathor", "source": "manual", "verified_by": "live", **SIGNALS}
+    assert contract.check_identity(manifest) == ([], [])
+
+
+def test_service_and_component_must_be_non_empty_strings():
+    errors, _ = contract.check_identity({"service": "", "component": 3})
+    assert errors == ["'service' must be a non-empty string", "'component' must be a non-empty string"]
+
+
+def test_service_and_services_are_exclusive_and_component_needs_one_of_them():
+    errors, _ = contract.check_identity({"service": "s", "services": {}})
+    assert errors == ["a manifest names one 'service' or a 'services' map, not both"]
+    errors, _ = contract.check_identity({"component": "c"})
+    assert errors == ["'component' is set but no 'service' or 'services' says what it is the component of"]
+
+
+def test_source_and_verified_by_take_known_values_and_manual_is_not_ci_verified():
+    errors, _ = contract.check_identity({"source": "guess", "verified_by": "vibes"})
+    assert errors == ["'source' is 'guess'; use one of observed, manual",
+                      "'verified_by' is 'vibes'; use one of ci, live, none"]
+    errors, _ = contract.check_identity({"source": "manual", "verified_by": "ci"})
+    assert errors == ["'source: manual' cannot be 'verified_by: ci'; a manifest the tests check is observed"]
+
+
+def test_services_assign_signals_and_flag_unknown_double_claimed_and_unclaimed_ones():
+    manifest = {**SIGNALS, "services": {
+        "one": {"spans": ["a", "ghost"], "logs": ["app"]},
+        "two": {"spans": ["a"], "tracing": ["x"]},
+    }}
+    errors, warnings = contract.check_identity(manifest)
+    assert errors == ["service 'one': span 'ghost' is not in the manifest",
+                      "service 'two': unknown section 'tracing' (use metrics, spans or logs)",
+                      "span 'a' is claimed by services 'one' and 'two'"]
+    assert warnings == ["span 'b' belongs to no service in 'services'"]
+
+
+def test_services_must_be_a_map_of_maps():
+    for bad in ({"services": ["x"]}, {"services": {"one": ["a"]}}):
+        assert contract.check_identity(bad) == (["'services' must map each service name to its signals"], [])
+
+
+def test_check_reports_identity_errors_with_the_rest():
+    errors, _ = contract.check({"source": "guess"}, observed())
+    assert errors == ["'source' is 'guess'; use one of observed, manual"]
+
+
+def test_update_keeps_the_identity_keys():
+    manifest = {"service": "s", "component": "c", "source": "observed", "verified_by": "ci",
+                "services": {"s": {"spans": ["a"]}}}
+    merged = contract.update(manifest, observed(), 10)
+    assert {key: merged[key] for key in manifest} == manifest
