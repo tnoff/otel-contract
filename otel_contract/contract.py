@@ -9,6 +9,11 @@ TODO = "TODO"
 
 _SINGULAR = {"metrics": "metric", "spans": "span", "logs": "logger"}
 
+SOURCES = ("observed", "manual")
+VERIFIED_BY = ("ci", "live", "none")
+# Written by hand, kept by `update`: `update` rebuilds the signal sections and would drop these otherwise.
+_KEPT_KEYS = ("ignore", "normalize", "doc", "service", "component", "services", "source", "verified_by")
+
 
 def fmt(values) -> str:
     """Short, sorted rendering of a set of observed values for a message."""
@@ -100,10 +105,63 @@ def _check_logger(name: str, spec: dict, observed: dict) -> tuple[list, list]:
 _CHECKERS = {"metrics": _check_metric, "spans": _check_span, "logs": _check_logger}
 
 
-def check(manifest: dict, obs: dict) -> tuple[list, list]:
-    """Compare an observation with the manifest. Returns (errors, warnings)."""
+def _services_problems(manifest: dict) -> tuple[list, list]:
+    """The ``services:`` map names signals that must exist, and each belongs to one service.
+
+    Returns (errors, warnings); a signal no service claims is a warning.
+    """
+    services = manifest["services"]
+    if not isinstance(services, dict) or not all(isinstance(spec, dict) for spec in services.values()):
+        return ["'services' must map each service name to its signals"], []
+    problems = []
+    owners: dict = {}
+    for name, spec in services.items():
+        for section in sorted(set(spec) - set(_SINGULAR)):
+            problems.append(f"service '{name}': unknown section '{section}' (use metrics, spans or logs)")
+        for section, singular in _SINGULAR.items():
+            for signal in spec.get(section, []):
+                if signal not in manifest.get(section, {}):
+                    problems.append(f"service '{name}': {singular} '{signal}' is not in the manifest")
+                elif (section, signal) in owners:
+                    problems.append(f"{singular} '{signal}' is claimed by services "
+                                    f"'{owners[(section, signal)]}' and '{name}'")
+                else:
+                    owners[(section, signal)] = name
+    unclaimed = [f"{singular} '{signal}' belongs to no service in 'services'"
+                 for section, singular in _SINGULAR.items() for signal in sorted(manifest.get(section, {}))
+                 if (section, signal) not in owners]
+    return problems, unclaimed
+
+
+def check_identity(manifest: dict) -> tuple[list, list]:
+    """Check the identity and provenance keys (``service``, ``services``, ``source``, ``verified_by``).
+
+    All are optional. Absent ``source`` and ``verified_by`` mean ``observed`` and ``ci``, which is what a
+    manifest the plugin checks on every run is. Returns (errors, warnings).
+    """
     errors: list = []
     warnings: list = []
+    for key in ("service", "component"):
+        if key in manifest and not (isinstance(manifest[key], str) and manifest[key]):
+            errors.append(f"'{key}' must be a non-empty string")
+    if "service" in manifest and "services" in manifest:
+        errors.append("a manifest names one 'service' or a 'services' map, not both")
+    if "component" in manifest and "service" not in manifest and "services" not in manifest:
+        errors.append("'component' is set but no 'service' or 'services' says what it is the component of")
+    for key, allowed in (("source", SOURCES), ("verified_by", VERIFIED_BY)):
+        if key in manifest and manifest[key] not in allowed:
+            errors.append(f"'{key}' is {manifest[key]!r}; use one of {', '.join(allowed)}")
+    if manifest.get("source") == "manual" and manifest.get("verified_by") == "ci":
+        errors.append("'source: manual' cannot be 'verified_by: ci'; a manifest the tests check is observed")
+    if "services" in manifest:
+        more_errors, warnings = _services_problems(manifest)
+        errors += more_errors
+    return errors, warnings
+
+
+def check(manifest: dict, obs: dict) -> tuple[list, list]:
+    """Compare an observation with the manifest. Returns (errors, warnings)."""
+    errors, warnings = check_identity(manifest)
     if not any((obs["metrics"], obs["spans"], obs["logs"])):
         warnings.append("no telemetry observed at all: is the code emitting under a provider?")
     for section, checker in _CHECKERS.items():
@@ -142,7 +200,7 @@ def _merge_kind(found: set):
 def update(manifest: dict, obs: dict, max_values: int) -> dict:
     """Merge an observation into the manifest, keeping descriptions, reasons and bounds already written."""
     merged: dict = {"metrics": {}, "spans": {}, "logs": {}}
-    for section in ("ignore", "normalize", "doc"):
+    for section in _KEPT_KEYS:
         if manifest.get(section):
             merged[section] = manifest[section]
     for name, observed in obs["metrics"].items():
