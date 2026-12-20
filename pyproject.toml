@@ -27,7 +27,7 @@ otel_contract = "otel_contract.plugin"
 [project.optional-dependencies]
 test = [
     "coverage==7.18.0",
-    "tox==4.69.1",
+    "tox==4.71.1",
     "pylint==4.2.0",
     "bandit==1.9.4",
     # A test scenario copies hathor's handler setup, which uses this.
