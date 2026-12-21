@@ -19,6 +19,7 @@ from opentelemetry.sdk.logs._internal import ConcurrentMultiLogRecordProcessor, 
 from opentelemetry.sdk.metrics._internal.measurement_consumer import SynchronousMeasurementConsumer
 from opentelemetry.sdk.metrics._internal.metric_reader_storage import MetricReaderStorage
 from opentelemetry.sdk.trace import Span
+from opentelemetry.trace import StatusCode
 
 #: Attributes the SDK and handlers add themselves; never part of a contract.
 DEFAULT_IGNORED_ATTRIBUTES = ("code.",)
@@ -36,6 +37,10 @@ def _new_span_entry() -> dict:
     return {"kind": set(), "attributes": defaultdict(set)}
 
 
+def _new_unset_entry() -> dict:
+    return {"count": 0, "tests": set()}
+
+
 def _new_log_entry() -> dict:
     return {"levels": set(), "fields": defaultdict(set)}
 
@@ -49,6 +54,9 @@ class Recorder:
         self.metrics: dict = {}
         self.spans: defaultdict = defaultdict(_new_span_entry)
         self.logs: defaultdict = defaultdict(_new_log_entry)
+        # Spans that ended with status UNSET, keyed like ``spans``: how often, and in which tests.
+        self.unset: defaultdict = defaultdict(_new_unset_entry)
+        self.current_test = ""
 
     def record_log(self, logger: str, level: str, fields: dict) -> None:
         """Note one log record: logger name, level and the structured field keys it carried."""
@@ -77,6 +85,23 @@ class Recorder:
         entry["kind"].add(span.kind.name.lower())
         for key, value in (span.attributes or {}).items():
             entry["attributes"][key].add(str(value))
+        if span.status.status_code == StatusCode.UNSET:
+            unset = self.unset[(span.instrumentation_scope.name, span.name)]
+            unset["count"] += 1
+            unset["tests"].add(self.current_test or "(outside a test)")
+
+    def unset_spans(self, ignore: dict) -> dict:
+        """Spans that ended UNSET, by name, minus ignored scopes and span-name prefixes."""
+        scopes = tuple(ignore.get("scopes", ()))
+        names = tuple(ignore.get("spans", ()))
+        merged: dict = {}
+        for (scope, name), entry in self.unset.items():
+            if scope.startswith(scopes) or name.startswith(names):
+                continue
+            target = merged.setdefault(name, {"count": 0, "tests": set()})
+            target["count"] += entry["count"]
+            target["tests"] |= entry["tests"]
+        return merged
 
     def observe(self, ignore: dict, normalize: dict) -> dict:
         """The observation, minus ignored names and with logger names normalised."""

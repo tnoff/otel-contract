@@ -179,6 +179,21 @@ def check(manifest: dict, obs: dict) -> tuple[list, list]:
     return errors, warnings
 
 
+def check_unset(manifest: dict, unset: dict, mode: str) -> tuple[list, list]:
+    """Spans the manifest declares that ended with status UNSET. Returns (errors, warnings).
+
+    ``mode`` is ``off``, ``warn`` or ``error``. Spans the manifest does not declare (instrumentation spans, which
+    stay UNSET on success) are never reported.
+    """
+    if mode == "off":
+        return [], []
+    declared = manifest.get("spans", {})
+    messages = [f"span '{name}': ended UNSET {entry['count']} time(s) in {fmt(entry['tests'])}; "
+                "set an explicit status (OK on success, ERROR on failure)"
+                for name, entry in sorted(unset.items()) if name in declared]
+    return (messages, []) if mode == "error" else ([], messages)
+
+
 def _merge_keys(declared: dict, observed: dict, max_values: int) -> dict:
     merged = dict(declared)
     for key, seen in observed.items():

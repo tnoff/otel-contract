@@ -43,6 +43,7 @@ exclude = ["tests*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
+addopts = "--telemetry-unset-spans=error"  # the sample app is the plugin's own dogfood
 
 # Plugin behavior runs in pytester subprocesses (OTel providers are one per process), and the plugin itself
 # is imported by pytest before pytest-cov could start, so coverage runs as `coverage run -m pytest` with

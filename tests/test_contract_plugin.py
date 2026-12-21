@@ -152,3 +152,100 @@ def test_it(otel_tracer_provider):
 def test_the_summary_is_silent_until_the_session_has_finished():
     # in-process: nothing has been reported yet while tests run
     assert plugin.pytest_terminal_summary(None) is None
+
+
+UNSET_TEST = '''
+from opentelemetry import trace
+from opentelemetry.trace import StatusCode
+
+tracer = trace.get_tracer("{scope}")
+
+def test_forgot():
+    with tracer.start_as_current_span("job"):
+        pass
+
+def test_forgot_again():
+    with tracer.start_as_current_span("job"):
+        pass
+
+def test_ok():
+    with tracer.start_as_current_span("job") as s:
+        s.set_status(StatusCode.OK)
+
+def test_no_status_on_exception():
+    try:
+        with tracer.start_as_current_span("job", set_status_on_exception=False):
+            raise ValueError("boom")
+    except ValueError:
+        pass
+'''
+
+
+@pytest.fixture
+def unset(pytester):
+    """Run a suite whose manifest declares the span `job`; returns a runner taking the flag and an optional scope."""
+    pytester.makeini("[pytest]\n")
+
+    def run(*flags, scope="app", ignore=""):
+        pytester.makepyfile(test_unset=UNSET_TEST.format(scope=scope))
+        manifest = pytester.path / "telemetry.yaml"
+        manifest.write_text(f"spans:\n  job: {{description: a job, kind: internal, attributes: {{}}}}\n{ignore}")
+        return pytester.runpytest_subprocess(*flags)
+
+    return run
+
+
+def test_unset_spans_warn_by_default_with_count_and_tests(unset):
+    res = unset()
+    assert res.ret == 0
+    res.stdout.fnmatch_lines(["*warning: span 'job': ended UNSET 3 time(s) in [[]*test_forgot*"])
+    assert "test_ok" not in res.stdout.str().split("ended UNSET")[1]
+
+
+def test_unset_spans_can_fail_the_run(unset):
+    res = unset("--telemetry-unset-spans=error")
+    assert res.ret == 1
+    res.stdout.fnmatch_lines(["*FAIL: span 'job': ended UNSET 3 time(s)*"])
+
+
+def test_unset_spans_off_is_silent(unset):
+    res = unset("--telemetry-unset-spans=off")
+    assert res.ret == 0
+    assert "UNSET" not in res.stdout.str()
+
+
+def test_unset_spans_the_manifest_does_not_declare_are_not_flagged(unset, pytester):
+    pytester.makeini("[pytest]\n")
+    pytester.makepyfile(test_other='''
+from opentelemetry import trace
+
+def test_it():
+    trace.get_tracer("lib").start_span("GET /").end()
+''')
+    (pytester.path / "telemetry.yaml").write_text("spans:\n  job: {description: a job, kind: internal, attributes: {}}\n")
+    res = pytester.runpytest_subprocess("--telemetry-unset-spans=error")
+    assert "UNSET" not in res.stdout.str()
+
+
+def test_unset_spans_in_an_ignored_scope_are_not_flagged(unset):
+    res = unset("--telemetry-unset-spans=error", scope="lib.http",
+                ignore="ignore: {scopes: [lib.]}\n")
+    assert "ended UNSET" not in res.stdout.str()
+
+
+def test_unset_spans_ending_outside_a_test_are_attributed_to_none(pytester):
+    pytester.makeini("[pytest]\n")
+    pytester.makepyfile(test_late='''
+from opentelemetry import trace
+
+SPAN = trace.get_tracer("app").start_span("job")
+
+def test_it():
+    pass
+
+def test_zz_end_it_later(request):
+    request.addfinalizer(SPAN.end)
+''')
+    (pytester.path / "telemetry.yaml").write_text("spans:\n  job: {description: a job, kind: internal, attributes: {}}\n")
+    res = pytester.runpytest_subprocess()
+    res.stdout.fnmatch_lines(["*ended UNSET 1 time(s) in [[]*"])

@@ -3,6 +3,7 @@ import logging
 import time
 
 from opentelemetry import metrics, trace
+from opentelemetry.trace import StatusCode
 
 logger = logging.getLogger("app.orders")
 logger.setLevel(logging.INFO)
@@ -38,6 +39,7 @@ def place_order(order_id: str, sku: str, qty: int, region: str) -> bool:
             logger.warning("order rejected", extra={"order_id": order_id, "reason": "invalid"})
         _placed.add(1, {"status": "ok" if ok else "rejected", "region": bucket})
         _duration.record(time.monotonic() - start, {"status": "ok" if ok else "rejected"})
+        span.set_status(StatusCode.OK)
         return ok
 
 
@@ -46,3 +48,4 @@ def ship_order(order_id: str, region: str) -> None:
         span.set_attribute("order.id", order_id)
         _pending.add(-1, {"region": region if region in REGIONS else "other"})
         logger.info("order shipped", extra={"order_id": order_id})
+        span.set_status(StatusCode.OK)
