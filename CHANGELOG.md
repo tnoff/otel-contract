@@ -4,6 +4,12 @@ All notable changes to otel-contract will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.7.0] - 2026-12-21
+
+### Changed
+
+- Added `--telemetry-unset-spans=off|warn|error` (default `warn`), which flags spans declared in `telemetry.yaml` that end with status `UNSET`, so a success path that never sets a status is caught in tests instead of showing up as `STATUS_CODE_UNSET` in span metrics. It reports the span name, how many times it ended `UNSET` and the tests that produced it, includes spans whose exception was recorded with `set_status_on_exception=False`, and skips undeclared and ignored spans (HTTP client instrumentation and similar). A suite that was clean now prints warnings; move it to `error` once its tests set an explicit status, or turn the check `off`.
+
 ## [0.6.0] - 2026-12-20
 
 ### Changed
