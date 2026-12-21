@@ -194,6 +194,22 @@ def check_unset(manifest: dict, unset: dict, mode: str) -> tuple[list, list]:
     return (messages, []) if mode == "error" else ([], messages)
 
 
+def check_multi_kind(manifest: dict, spans: dict, mode: str) -> tuple[list, list]:
+    """Span names used with more than one kind, observed in the run or documented. Returns (errors, warnings).
+
+    ``mode`` is ``off``, ``warn`` or ``error``. One name with several kinds is usually one bug: two code paths, or
+    two libraries, reusing a name for different things.
+    """
+    if mode == "off":
+        return [], []
+    messages = []
+    for name in sorted(set(spans) | set(manifest.get("spans", {}))):
+        found = spans.get(name, {}).get("kind", set()) | kinds(manifest.get("spans", {}).get(name, {}))
+        if len(found) > 1:
+            messages.append(f"span '{name}': used with several kinds {fmt(found)}; give each kind its own span name")
+    return (messages, []) if mode == "error" else ([], messages)
+
+
 def _merge_keys(declared: dict, observed: dict, max_values: int) -> dict:
     merged = dict(declared)
     for key, seen in observed.items():

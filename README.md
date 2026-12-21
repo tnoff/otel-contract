@@ -130,6 +130,7 @@ on the root logger will feed its own exporter's log lines back into itself and h
 | `--telemetry-capture-logger NAME` | repeatable |
 | `--telemetry-collect-each-test` | also read observable gauges after every test body (see below) |
 | `--telemetry-unset-spans off\|warn\|error` | flag declared spans that end with status `UNSET` (default `warn`; see below) |
+| `--telemetry-multi-kind-spans off\|warn\|error` | flag a span name used with more than one kind (default `off`; see below) |
 | `--telemetry-no-global-provider` | |
 
 A `TODO` anywhere (a generated unbounded reason, a span description) fails the run until someone fills it in.
@@ -145,6 +146,14 @@ recorded with `set_status_on_exception=False` counts, since the code is then exp
 The report gives the span name, how many times it ended `UNSET` and the tests that produced it. Only spans the tests
 exercise are seen; production's `STATUS_CODE_UNSET` series is the backstop. Test helpers that open a bare wrapper span
 with a declared name should set `OK` on it.
+
+## Span names with several kinds
+
+The manifest allows a list for a span's `kind`, but a name used as both `server` and `client`, or `internal` and
+`producer`, is usually a bug: two code paths or libraries reusing a name for different things, which also blurs the
+span metrics. `--telemetry-multi-kind-spans` flags it: `warn` reports it, `error` fails the run, `off` (the default)
+skips the check. It looks at the kinds seen in the run and at a `kind:` list already in the manifest, so a list written
+to bless the mix is flagged too. Spans in `ignore:` are not checked.
 
 ## Weaver
 
