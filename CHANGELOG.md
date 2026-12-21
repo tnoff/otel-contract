@@ -4,6 +4,12 @@ All notable changes to otel-contract will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.8.0] - 2026-12-21
+
+### Changed
+
+- Added `--telemetry-multi-kind-spans=off|warn|error` (default `off`), which flags a span name used with more than one kind, whether seen in the run or written as a `kind:` list in `telemetry.yaml`. One name used as both `server` and `client` is usually two code paths or libraries reusing a name; with `error` it fails the run. The check is opt-in, so existing suites are unchanged.
+
 ## [0.7.0] - 2026-12-21
 
 ### Changed
