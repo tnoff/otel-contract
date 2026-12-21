@@ -11,6 +11,7 @@ Compares the telemetry a test run emits with ``telemetry.yaml`` (see the README)
   --telemetry-log-source           stdlib (default) or otel (what reaches the OTel log SDK)
   --telemetry-capture-logger NAME  set NAME to DEBUG while testing (repeatable)
   --telemetry-unset-spans MODE     off, warn (default) or error: flag declared spans that end with status UNSET
+  --telemetry-multi-kind-spans MODE  off (default), warn or error: flag a span name used with several kinds
   --telemetry-no-global-provider   do not install global providers
 """
 import logging
@@ -84,6 +85,8 @@ def pytest_addoption(parser):
                          "(by default they are read once, when the session ends)")
     group.addoption("--telemetry-unset-spans", choices=["off", "warn", "error"], default="warn",
                     help="flag spans declared in the manifest that end with status UNSET (default: warn)")
+    group.addoption("--telemetry-multi-kind-spans", choices=["off", "warn", "error"], default="off",
+                    help="flag a span name used with more than one kind, observed or documented (default: off)")
     group.addoption("--telemetry-no-global-provider", action="store_true",
                     help="do not install global providers (code with no provider then emits non-recording spans)")
 
@@ -183,7 +186,9 @@ def pytest_sessionfinish(session):
     errors, warnings = contract.check(manifest, observed)
     unset_errors, unset_warnings = contract.check_unset(
         manifest, _SESSION.recorder.unset_spans(manifest.get("ignore", {})), config.getoption("telemetry_unset_spans"))
-    errors, warnings = errors + unset_errors, warnings + unset_warnings
+    kind_errors, kind_warnings = contract.check_multi_kind(
+        manifest, observed["spans"], config.getoption("telemetry_multi_kind_spans"))
+    errors, warnings = errors + unset_errors + kind_errors, warnings + unset_warnings + kind_warnings
     _SESSION.report = _Report(errors, warnings + notes, True)
     if errors and session.exitstatus == pytest.ExitCode.OK:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED

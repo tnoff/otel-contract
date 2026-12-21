@@ -249,3 +249,65 @@ def test_zz_end_it_later(request):
     (pytester.path / "telemetry.yaml").write_text("spans:\n  job: {description: a job, kind: internal, attributes: {}}\n")
     res = pytester.runpytest_subprocess()
     res.stdout.fnmatch_lines(["*ended UNSET 1 time(s) in [[]*"])
+
+
+KIND_TEST = '''
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
+
+tracer = trace.get_tracer("app")
+
+def test_it():
+    for kind in (SpanKind.SERVER, SpanKind.CLIENT):
+        with tracer.start_as_current_span("call", kind=kind):
+            pass
+    with tracer.start_as_current_span("plain"):
+        pass
+'''
+
+
+@pytest.fixture
+def kinds_run(pytester):
+    pytester.makeini("[pytest]\n")
+    pytester.makepyfile(test_kinds=KIND_TEST)
+
+    def run(*flags, kind="[server, client]"):
+        (pytester.path / "telemetry.yaml").write_text(
+            f"spans:\n  call: {{description: a call, kind: {kind}, attributes: {{}}}}\n"
+            "  plain: {description: one kind, kind: internal, attributes: {}}\n")
+        return pytester.runpytest_subprocess(*flags)
+
+    return run
+
+
+def test_multi_kind_spans_are_not_checked_by_default(kinds_run):
+    res = kinds_run()
+    assert res.ret == 0
+    assert "several kinds" not in res.stdout.str()
+
+
+def test_multi_kind_spans_warn(kinds_run):
+    res = kinds_run("--telemetry-multi-kind-spans=warn")
+    assert res.ret == 0
+    res.stdout.fnmatch_lines(["*warning: span 'call': used with several kinds [[]client, server[]]*"])
+
+
+def test_multi_kind_spans_can_fail_the_run(kinds_run):
+    res = kinds_run("--telemetry-multi-kind-spans=error")
+    assert res.ret == 1
+    res.stdout.fnmatch_lines(["*FAIL: span 'call': used with several kinds*"])
+    assert "span 'plain': used" not in res.stdout.str()
+
+
+def test_a_documented_kind_list_is_flagged_even_when_one_kind_is_seen(pytester):
+    pytester.makeini("[pytest]\n")
+    pytester.makepyfile(test_one='''
+from opentelemetry import trace
+
+def test_it():
+    trace.get_tracer("app").start_span("call").end()
+''')
+    (pytester.path / "telemetry.yaml").write_text(
+        "spans:\n  call: {description: a call, kind: [internal, client], attributes: {}}\n")
+    res = pytester.runpytest_subprocess("--telemetry-multi-kind-spans=error")
+    res.stdout.fnmatch_lines(["*FAIL: span 'call': used with several kinds [[]client, internal[]]*"])
