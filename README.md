@@ -129,9 +129,22 @@ on the root logger will feed its own exporter's log lines back into itself and h
 | `--telemetry-log-source` | `stdlib` or `otel` |
 | `--telemetry-capture-logger NAME` | repeatable |
 | `--telemetry-collect-each-test` | also read observable gauges after every test body (see below) |
+| `--telemetry-unset-spans off\|warn\|error` | flag declared spans that end with status `UNSET` (default `warn`; see below) |
 | `--telemetry-no-global-provider` | |
 
 A `TODO` anywhere (a generated unbounded reason, a span description) fails the run until someone fills it in.
+
+## Spans that end UNSET
+
+A span that finishes cleanly but never sets a status ends `UNSET`, so a success cannot be told from a span that never
+recorded a result, and alert rules end up matching `status_code!="STATUS_CODE_ERROR"` instead of `OK`.
+`--telemetry-unset-spans` checks the final status of every span when it ends: `warn` (the default) reports it,
+`error` fails the run, `off` skips the check. Only spans declared in `telemetry.yaml` are checked, so instrumentation
+spans that legitimately stay `UNSET` on a 2xx (and anything under `ignore:`) are not noise. A span whose exception was
+recorded with `set_status_on_exception=False` counts, since the code is then expected to set the status itself.
+The report gives the span name, how many times it ended `UNSET` and the tests that produced it. Only spans the tests
+exercise are seen; production's `STATUS_CODE_UNSET` series is the backstop. Test helpers that open a bare wrapper span
+with a declared name should set `OK` on it.
 
 ## Weaver
 

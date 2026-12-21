@@ -10,6 +10,7 @@ Compares the telemetry a test run emits with ``telemetry.yaml`` (see the README)
   --telemetry-export-weaver DIR    also write the manifest as a Weaver registry
   --telemetry-log-source           stdlib (default) or otel (what reaches the OTel log SDK)
   --telemetry-capture-logger NAME  set NAME to DEBUG while testing (repeatable)
+  --telemetry-unset-spans MODE     off, warn (default) or error: flag declared spans that end with status UNSET
   --telemetry-no-global-provider   do not install global providers
 """
 import logging
@@ -81,6 +82,8 @@ def pytest_addoption(parser):
     group.addoption("--telemetry-collect-each-test", action="store_true",
                     help="also read observable gauges after every test body, while what they read is still alive "
                          "(by default they are read once, when the session ends)")
+    group.addoption("--telemetry-unset-spans", choices=["off", "warn", "error"], default="warn",
+                    help="flag spans declared in the manifest that end with status UNSET (default: warn)")
     group.addoption("--telemetry-no-global-provider", action="store_true",
                     help="do not install global providers (code with no provider then emits non-recording spans)")
 
@@ -138,6 +141,16 @@ def _doc_path(config, manifest_path: Path, manifest: dict) -> Path:
     return manifest_path.parent / manifest.get("doc", "TELEMETRY.md")
 
 
+def pytest_runtest_logstart(nodeid):
+    """Remember which test is running, so an UNSET span can be traced back to it."""
+    _SESSION.recorder.current_test = nodeid
+
+
+def pytest_runtest_logfinish():
+    """No test is running any more."""
+    _SESSION.recorder.current_test = ""
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item):
     """Optionally read the observable gauges once the test body has run, before its fixtures are torn down."""
@@ -168,6 +181,9 @@ def pytest_sessionfinish(session):
     if export_dir and manifest:
         export.write_weaver(manifest, Path(export_dir))
     errors, warnings = contract.check(manifest, observed)
+    unset_errors, unset_warnings = contract.check_unset(
+        manifest, _SESSION.recorder.unset_spans(manifest.get("ignore", {})), config.getoption("telemetry_unset_spans"))
+    errors, warnings = errors + unset_errors, warnings + unset_warnings
     _SESSION.report = _Report(errors, warnings + notes, True)
     if errors and session.exitstatus == pytest.ExitCode.OK:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
