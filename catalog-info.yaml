@@ -13,5 +13,6 @@ metadata:
     backstage.io/techdocs-ref: dir:.
 spec:
   type: library
+  system: shared-libraries
   owner: group:default/admin
   lifecycle: production
